@@ -1,4 +1,4 @@
-name: Build PPSSPP UFE0
+name: Build PPSSPP UFE0 v2
 on:
   workflow_dispatch:
     inputs:
@@ -28,7 +28,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      - name: Siapkan NDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes | "$SDKM" --licenses > /dev/null) || true
+          "$SDKM" "ndk;21.4.7075529"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
