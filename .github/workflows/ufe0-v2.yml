@@ -1,4 +1,4 @@
-name: Build PPSSPP UFE0 v5
+name: Build PPSSPP UFE0 v6
 on:
   workflow_dispatch:
     inputs:
@@ -50,14 +50,18 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon "${{ inputs.variant || 'assembleNormalOptimized' }}" -Dorg.gradle.jvmargs=-Xmx5g
-      - name: Tanda tangani APK
+      - name: Siapkan APK (kunci tanda tangan tetap)
         run: |
           APK=$(find ppsspp/android -name "*.apk" -path "*outputs*" | head -1)
           echo "APK hasil build: $APK"
+          cp "$APK" PPSSPP_UFE0.apk
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          keytool -genkeypair -keystore ufe0.jks -alias ufe0 -keyalg RSA -keysize 2048 -validity 10000 -storepass ufe0ufe0 -keypass ufe0ufe0 -dname "CN=UFE0"
-          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
-          "$BT/apksigner" sign --ks ufe0.jks --ks-pass pass:ufe0ufe0 --key-pass pass:ufe0ufe0 --out PPSSPP_UFE0.apk aligned.apk
+          if ! "$BT/apksigner" verify PPSSPP_UFE0.apk; then
+            echo "APK belum bertanda tangan, ditandatangani dengan kunci debug PPSSPP"
+            "$BT/zipalign" -f -p 4 PPSSPP_UFE0.apk aligned.apk
+            "$BT/apksigner" sign --ks ppsspp/android/debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out PPSSPP_UFE0.apk aligned.apk
+          fi
+          "$BT/apksigner" verify --print-certs PPSSPP_UFE0.apk
       - name: Ukuran APK
         run: ls -l PPSSPP_UFE0.apk
       - name: Terbitkan rilis (APK bisa diunduh langsung)
