@@ -1,4 +1,4 @@
-name: Build PPSSPP UFE0 v2
+name: Build PPSSPP UFE0 v3
 on:
   workflow_dispatch:
     inputs:
@@ -9,7 +9,7 @@ on:
       variant:
         description: "Varian build Gradle"
         required: false
-        default: "assembleNormalRelease"
+        default: "assembleNormalOptimized"
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Buka overlay
-        run: unzip -q "overlay (1).zip" -d overlay
+        run: unzip -q ufe0_overlay.zip -d overlay
       - name: Ambil source PPSSPP
         run: |
           REF="${{ inputs.ppsspp_ref }}"
@@ -42,7 +42,7 @@ jobs:
         working-directory: ppsspp
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon "${{ inputs.variant || 'assembleNormalRelease' }}" -Dorg.gradle.jvmargs=-Xmx5g
+          ./gradlew --no-daemon "${{ inputs.variant || 'assembleNormalOptimized' }}" -Dorg.gradle.jvmargs=-Xmx5g
       - name: Tanda tangani APK
         run: |
           APK=$(find ppsspp/android -name "*.apk" -path "*outputs*" | head -1)
