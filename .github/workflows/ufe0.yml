@@ -1,0 +1,52 @@
+name: Build PPSSPP UFE0
+on:
+  workflow_dispatch:
+    inputs:
+      ppsspp_ref:
+        description: "Tag atau branch PPSSPP (kosongkan = rilis terbaru)"
+        required: false
+        default: ""
+      variant:
+        description: "Varian build Gradle"
+        required: false
+        default: "assembleRelease"
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+      - name: Buka overlay
+        run: unzip -q overlay.zip -d overlay
+      - name: Ambil source PPSSPP
+        run: |
+          REF="${{ inputs.ppsspp_ref }}"
+          if [ -z "$REF" ]; then
+            REF=$(git ls-remote --tags --refs https://github.com/hrydgard/ppsspp 'v1.*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+(\.[0-9]+)?$' | sort -V | tail -1)
+          fi
+          echo "Memakai PPSSPP $REF"
+          git clone --depth 1 --branch "$REF" --recurse-submodules --shallow-submodules https://github.com/hrydgard/ppsspp ppsspp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Tambal PPSSPP (menu UFE0 Replacer + Python)
+        run: python3 overlay/patch/apply_patches.py ppsspp overlay
+      - name: Build APK
+        working-directory: ppsspp/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon "${{ inputs.variant || 'assembleRelease' }}" -Dorg.gradle.jvmargs=-Xmx5g
+      - name: Tanda tangani APK
+        run: |
+          APK=$(find ppsspp/android -name "*.apk" -path "*outputs*" | head -1)
+          echo "APK hasil build: $APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore ufe0.jks -alias ufe0 -keyalg RSA -keysize 2048 -validity 10000 -storepass ufe0ufe0 -keypass ufe0ufe0 -dname "CN=UFE0"
+          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks ufe0.jks --ks-pass pass:ufe0ufe0 --key-pass pass:ufe0ufe0 --out PPSSPP_UFE0.apk aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PPSSPP_UFE0
+          path: PPSSPP_UFE0.apk
