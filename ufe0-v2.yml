@@ -1,0 +1,53 @@
+name: Build PPSSPP UFE0
+on:
+  workflow_dispatch:
+    inputs:
+      ppsspp_ref:
+        description: "Tag atau branch PPSSPP (default v1.19.3)"
+        required: false
+        default: "v1.19.3"
+      variant:
+        description: "Varian build Gradle"
+        required: false
+        default: "assembleNormalRelease"
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+      - name: Buka overlay
+        run: unzip -q "overlay (1).zip" -d overlay
+      - name: Ambil source PPSSPP
+        run: |
+          REF="${{ inputs.ppsspp_ref }}"
+          REF="${REF:-v1.19.3}"
+          echo "Memakai PPSSPP $REF"
+          git clone --depth 1 --branch "$REF" --recurse-submodules --shallow-submodules https://github.com/hrydgard/ppsspp ppsspp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Tambal PPSSPP (menu UFE0 Replacer + Python)
+        run: python3 overlay/patch/apply_patches.py ppsspp overlay
+      - name: Build APK
+        working-directory: ppsspp
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon "${{ inputs.variant || 'assembleNormalRelease' }}" -Dorg.gradle.jvmargs=-Xmx5g
+      - name: Tanda tangani APK
+        run: |
+          APK=$(find ppsspp/android -name "*.apk" -path "*outputs*" | head -1)
+          echo "APK hasil build: $APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore ufe0.jks -alias ufe0 -keyalg RSA -keysize 2048 -validity 10000 -storepass ufe0ufe0 -keypass ufe0ufe0 -dname "CN=UFE0"
+          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks ufe0.jks --ks-pass pass:ufe0ufe0 --key-pass pass:ufe0ufe0 --out PPSSPP_UFE0.apk aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PPSSPP_UFE0
+          path: PPSSPP_UFE0.apk
