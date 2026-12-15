@@ -1,4 +1,4 @@
-name: Build PPSSPP UFE0 v4
+name: Build PPSSPP UFE0 v5
 on:
   workflow_dispatch:
     inputs:
@@ -10,6 +10,8 @@ on:
         description: "Varian build Gradle"
         required: false
         default: "assembleNormalOptimized"
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -56,7 +58,16 @@ jobs:
           keytool -genkeypair -keystore ufe0.jks -alias ufe0 -keyalg RSA -keysize 2048 -validity 10000 -storepass ufe0ufe0 -keypass ufe0ufe0 -dname "CN=UFE0"
           "$BT/zipalign" -f -p 4 "$APK" aligned.apk
           "$BT/apksigner" sign --ks ufe0.jks --ks-pass pass:ufe0ufe0 --key-pass pass:ufe0ufe0 --out PPSSPP_UFE0.apk aligned.apk
+      - name: Ukuran APK
+        run: ls -l PPSSPP_UFE0.apk
+      - name: Terbitkan rilis (APK bisa diunduh langsung)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ufe0-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" PPSSPP_UFE0.apk --repo "$GITHUB_REPOSITORY" --title "PPSSPP UFE0 $TAG" --notes "APK hasil build. Unduh PPSSPP_UFE0.apk di bawah."
       - uses: actions/upload-artifact@v4
         with:
           name: PPSSPP_UFE0
           path: PPSSPP_UFE0.apk
+          compression-level: 0
