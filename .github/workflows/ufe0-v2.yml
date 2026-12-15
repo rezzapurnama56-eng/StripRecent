@@ -1,4 +1,4 @@
-name: Build PPSSPP UFE0 v3
+name: Build PPSSPP UFE0 v4
 on:
   workflow_dispatch:
     inputs:
@@ -16,8 +16,13 @@ jobs:
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
-      - name: Buka overlay
-        run: unzip -q ufe0_overlay.zip -d overlay
+        with:
+          fetch-depth: 0
+      - name: Buka overlay (zip terbaru)
+        run: |
+          ZIP=$(for f in ufe0_overlay*.zip; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | tail -1 | cut -d' ' -f2-)
+          echo "Memakai overlay: $ZIP"
+          unzip -q "$ZIP" -d overlay
       - name: Ambil source PPSSPP
         run: |
           REF="${{ inputs.ppsspp_ref }}"
