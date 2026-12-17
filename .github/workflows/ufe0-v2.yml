@@ -1,4 +1,4 @@
-name: Build PPSSPP UFE0 v8
+name: Build PPSSPP UFE0 v9
 on:
   workflow_dispatch:
     inputs:
@@ -87,8 +87,3 @@ jobs:
         run: |
           TAG="ufe0-$(date -u +%Y%m%d-%H%M%S)"
           gh release create "$TAG" PPSSPP_UFE0.apk --repo "$GITHUB_REPOSITORY" --title "PPSSPP UFE0 $TAG" --notes "APK hasil build. Unduh PPSSPP_UFE0.apk di bawah."
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PPSSPP_UFE0
-          path: PPSSPP_UFE0.apk
-          compression-level: 0
