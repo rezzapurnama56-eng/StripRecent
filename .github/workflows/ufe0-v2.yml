@@ -1,4 +1,4 @@
-name: Build PPSSPP UFE0 v7
+name: Build PPSSPP UFE0 v8
 on:
   workflow_dispatch:
     inputs:
@@ -49,7 +49,26 @@ jobs:
         working-directory: ppsspp
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon "${{ inputs.variant || 'assembleNormalOptimized' }}" -Dorg.gradle.jvmargs=-Xmx5g
+          # cermin Maven Central di Google (menghindari error 429 dari repo.maven.apache.org)
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def first = { repos ->
+            def m = repos.maven { url mirror }
+            repos.remove(m); repos.addFirst(m)
+          }
+          gradle.allprojects { p ->
+            first(p.buildscript.repositories)
+            first(p.repositories)
+          }
+          EOF
+          sed -i 's/^          //' ~/.gradle/init.d/mirror.gradle
+          for i in 1 2 3 4 5; do
+            echo "=== percobaan build $i ==="
+            if ./gradlew --no-daemon "${{ inputs.variant || 'assembleNormalOptimized' }}" -Dorg.gradle.jvmargs=-Xmx5g; then ok=1; break; fi
+            echo "gagal, tunggu 90 detik lalu coba lagi"; sleep 90
+          done
+          [ "${ok:-0}" = 1 ]
       - name: Siapkan APK (kunci tanda tangan tetap)
         run: |
           APK=$(find ppsspp/android -name "*.apk" -path "*outputs*" | head -1)
