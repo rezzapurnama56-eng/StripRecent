@@ -2,8 +2,12 @@ name: Build APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -11,48 +15,499 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
+      - name: Cari file HTML dan logo
+        run: |
+          echo "=== Isi repo (root) ==="
+          ls -la
+          mkdir -p _src
+          find . -maxdepth 1 -iname '*ufe0*tools*.zip' -print0 | while IFS= read -r -d '' z; do
+            echo "Ekstrak zip: $z"
+            unzip -qo "$z" -d _src || true
+          done
+          H=""
+          if [ -f index.html ]; then
+            H=./index.html
+          else
+            H=$(find . -maxdepth 1 -name '*.html' -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+          fi
+          if [ -z "$H" ]; then
+            H=$(find _src -name '*.html' -printf '%s %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+          fi
+          if [ -z "$H" ]; then
+            echo "::error::Tidak ada file .html. Upload UFE0_Tools_By_Torres.html ke root repo, atau pastikan zip UFE0-Tools berisi file HTML."
+            exit 1
+          fi
+          echo "HTML: $H"
+          echo "HTML_FILE=$H" >> "$GITHUB_ENV"
+          LG=""
+          if [ -f logo.png ]; then LG=./logo.png; else LG=$(find _src -iname 'logo.png' 2>/dev/null | head -1); fi
+          echo "Logo: ${LG:-tidak ada}"
+          echo "LOGO_FILE=$LG" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
-      - name: Cek isi HTML (harus ada v5.5)
+      - name: Susun proyek Android
         run: |
-          grep -o "BGM · v5.5" www/index.html || (echo "HTML BUKAN versi baru" && exit 1)
-          md5sum www/index.html
+          rm -rf proj && mkdir -p proj && cd proj
+          mkdir -p .
+          cat > settings.gradle <<'UFE0_EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "Ufe0Tools"
+          include ':app'
+          UFE0_EOF
+          mkdir -p .
+          cat > build.gradle <<'UFE0_EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          UFE0_EOF
+          mkdir -p .
+          cat > gradle.properties <<'UFE0_EOF'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          UFE0_EOF
+          mkdir -p app
+          cat > app/build.gradle <<'UFE0_EOF'
+          plugins {
+              id 'com.android.application'
+          }
 
-      - name: Install dependencies
-        run: npm install
+          android {
+              namespace 'com.torres.ufe0tools'
+              compileSdk 34
 
-      - name: Add Android platform
-        run: npx cap add android
+              defaultConfig {
+                  applicationId 'com.torres.ufe0tools'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
 
-      - name: Sync web assets
-        run: npx cap sync android
+              signingConfigs {
+                  release {
+                      storeFile file('../keystore/ufe0.jks')
+                      storePassword 'ufe0tools'
+                      keyAlias 'ufe0'
+                      keyPassword 'ufe0tools'
+                  }
+              }
 
-      - name: Build debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Ufe0-Torres-v5.5-build${{ github.run_number }}.apk
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.11.0'
+          }
+          UFE0_EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'UFE0_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:largeHeap="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          UFE0_EOF
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/strings.xml <<'UFE0_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Ufe0 Tools</string>
+          </resources>
+          UFE0_EOF
+          mkdir -p app/src/main/java/com/torres/ufe0tools
+          cat > app/src/main/java/com/torres/ufe0tools/MainActivity.java <<'UFE0_EOF'
+          package com.torres.ufe0tools;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.Bitmap;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+
+          import androidx.webkit.WebViewAssetLoader;
+
+          import java.io.BufferedOutputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+
+          public class MainActivity extends Activity {
+              private static final String HOST = "appassets.androidplatform.net";
+              private static final String HOME = "https://" + HOST + "/assets/index.html";
+              private static final int REQ_FILE = 1001;
+              private static final int REQ_SAVE = 1002;
+
+              private WebView web;
+              private ValueCallback<Uri[]> fileCb;
+              private volatile OutputStream out;
+              private int pendingId;
+              private String shim = "";
+              private long lastBack = 0;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  web = new WebView(this);
+                  setContentView(web);
+                  shim = readAsset("ufe-shim.js");
+
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .setDomain(HOST)
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowContentAccess(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  // Hilangkan penanda "; wv" supaya halaman tidak menganggap ini browser dalam aplikasi.
+                  s.setUserAgentString(s.getUserAgentString().replace("; wv", ""));
+
+                  web.addJavascriptInterface(new Bridge(), "UfeNative");
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          return loader.shouldInterceptRequest(r.getUrl());
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          Uri u = r.getUrl();
+                          if (HOST.equals(u.getHost()) || "blob".equals(u.getScheme()) || "data".equals(u.getScheme())) {
+                              return false;
+                          }
+                          try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                          return true;
+                      }
+
+                      @Override
+                      public void onPageStarted(WebView v, String url, Bitmap icon) {
+                          super.onPageStarted(v, url, icon);
+                          v.evaluateJavascript(shim, null);
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView v, String url) {
+                          super.onPageFinished(v, url);
+                          v.evaluateJavascript(shim, null);
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (fileCb != null) fileCb.onReceiveValue(null);
+                          fileCb = cb;
+                          Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType("*/*");
+                          if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                              i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                          }
+                          try {
+                              startActivityForResult(i, REQ_FILE);
+                          } catch (Exception e) {
+                              fileCb = null;
+                              cb.onReceiveValue(null);
+                          }
+                          return true;
+                      }
+                  });
+
+                  if (savedInstanceState != null) {
+                      web.restoreState(savedInstanceState);
+                  } else {
+                      web.loadUrl(HOME);
+                  }
+              }
+
+              private String readAsset(String name) {
+                  try (InputStream in = getAssets().open(name)) {
+                      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      int n;
+                      while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                      return bo.toString("UTF-8");
+                  } catch (Exception e) {
+                      return "";
+                  }
+              }
+
+              private void js(final String code) {
+                  web.post(new Runnable() {
+                      @Override public void run() { web.evaluateJavascript(code, null); }
+                  });
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req == REQ_FILE) {
+                      if (fileCb != null) {
+                          Uri[] r = (res == RESULT_OK) ? WebChromeClient.FileChooserParams.parseResult(res, data) : null;
+                          fileCb.onReceiveValue(r);
+                          fileCb = null;
+                      }
+                  } else if (req == REQ_SAVE) {
+                      boolean ok = false;
+                      if (res == RESULT_OK && data != null && data.getData() != null) {
+                          try {
+                              out = new BufferedOutputStream(getContentResolver().openOutputStream(data.getData(), "wt"), 1 << 20);
+                              ok = true;
+                          } catch (Exception e) {
+                              out = null;
+                          }
+                      }
+                      js("window.__ufeSaveRes(" + pendingId + "," + ok + ")");
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  long now = System.currentTimeMillis();
+                  if (now - lastBack < 2000) {
+                      super.onBackPressed();
+                  } else {
+                      lastBack = now;
+                      Toast.makeText(this, "Tekan sekali lagi untuk keluar", Toast.LENGTH_SHORT).show();
+                  }
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle outState) {
+                  super.onSaveInstanceState(outState);
+              }
+
+              private class Bridge {
+                  @JavascriptInterface
+                  public void openSave(final String name, final int id) {
+                      runOnUiThread(new Runnable() {
+                          @Override public void run() {
+                              pendingId = id;
+                              Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                              i.addCategory(Intent.CATEGORY_OPENABLE);
+                              String low = name.toLowerCase();
+                              i.setType(low.endsWith(".iso") ? "application/x-iso9660-image" : "application/octet-stream");
+                              i.putExtra(Intent.EXTRA_TITLE, name);
+                              try {
+                                  startActivityForResult(i, REQ_SAVE);
+                              } catch (Exception e) {
+                                  js("window.__ufeSaveRes(" + id + ",false)");
+                              }
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public boolean write(String b64) {
+                      try {
+                          OutputStream o = out;
+                          if (o == null) return false;
+                          o.write(Base64.decode(b64, Base64.DEFAULT));
+                          return true;
+                      } catch (Exception e) {
+                          return false;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void close() {
+                      try {
+                          OutputStream o = out;
+                          out = null;
+                          if (o != null) o.close();
+                          toast("Tersimpan");
+                      } catch (Exception e) {
+                          toast("Gagal menutup file");
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void abort() {
+                      try {
+                          OutputStream o = out;
+                          out = null;
+                          if (o != null) o.close();
+                      } catch (Exception ignored) { }
+                  }
+
+                  private void toast(final String m) {
+                      runOnUiThread(new Runnable() {
+                          @Override public void run() { Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show(); }
+                      });
+                  }
+              }
+          }
+          UFE0_EOF
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/ufe-shim.js <<'UFE0_EOF'
+          (function () {
+            if (window.__ufeShim || !window.UfeNative) return;
+            window.__ufeShim = 1;
+            var pend = {}, seq = 0, STEP = 786432;
+
+            window.__ufeSaveRes = function (id, ok) {
+              var p = pend[id]; delete pend[id];
+              if (!p) return;
+              if (ok) p.res(); else p.rej(new DOMException("Dibatalkan", "AbortError"));
+            };
+
+            function b64(u8) {
+              var s = "", C = 0x8000;
+              for (var i = 0; i < u8.length; i += C) s += String.fromCharCode.apply(null, u8.subarray(i, i + C));
+              return btoa(s);
+            }
+
+            function handle(name) {
+              return {
+                kind: "file", name: name,
+                createWritable: async function () {
+                  return new WritableStream({
+                    async write(ch) {
+                      if (ch && ch.type === "write" && "data" in ch) ch = ch.data;
+                      if (ch instanceof Blob) ch = new Uint8Array(await ch.arrayBuffer());
+                      else if (ch instanceof ArrayBuffer) ch = new Uint8Array(ch);
+                      else if (ArrayBuffer.isView(ch)) ch = new Uint8Array(ch.buffer, ch.byteOffset, ch.byteLength);
+                      else if (typeof ch === "string") ch = new TextEncoder().encode(ch);
+                      for (var o = 0; o < ch.length; o += STEP) {
+                        if (!UfeNative.write(b64(ch.subarray(o, o + STEP)))) throw new Error("Gagal menulis file");
+                      }
+                    },
+                    close: function () { UfeNative.close(); },
+                    abort: function () { UfeNative.abort(); }
+                  });
+                }
+              };
+            }
+
+            window.showSaveFilePicker = function (o) {
+              return new Promise(function (res, rej) {
+                var id = ++seq, name = (o && o.suggestedName) || "file.bin";
+                pend[id] = { res: function () { res(handle(name)); }, rej: rej };
+                UfeNative.openSave(name, id);
+              });
+            };
+
+            async function saveUrl(url, name) {
+              try {
+                var blob = await (await fetch(url)).blob();
+                var fh = await window.showSaveFilePicker({ suggestedName: name || "file.bin" });
+                var w = await fh.createWritable();
+                await blob.stream().pipeTo(w);
+              } catch (e) {
+                if (!e || e.name !== "AbortError") alert("Gagal menyimpan: " + (e && e.message || e));
+              }
+            }
+
+            var origClick = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function () {
+              if (this.download && /^blob:/.test(this.href)) { saveUrl(this.href, this.download); return; }
+              return origClick.call(this);
+            };
+
+            document.addEventListener("click", function (e) {
+              var a = e.target.closest && e.target.closest("a[download]");
+              if (a && /^blob:/.test(a.href)) { e.preventDefault(); e.stopPropagation(); saveUrl(a.href, a.download); }
+            }, true);
+
+            var origOpen = window.open;
+            window.open = function (u) {
+              if (typeof u === "string" && /^blob:/.test(u)) { saveUrl(u, "UFE0_hasil.iso"); return null; }
+              return origOpen.apply(window, arguments);
+            };
+          })();
+          UFE0_EOF
+          mkdir -p app/src/main/assets
+          cp "../$HTML_FILE" app/src/main/assets/index.html
+          mkdir -p keystore
+          keytool -genkeypair -keystore keystore/ufe0.jks -alias ufe0 -keyalg RSA -keysize 2048 -validity 36500 -storepass ufe0tools -keypass ufe0tools -dname "CN=Torres, O=UFE0 Tools"
+
+      - name: Buat ikon dari logo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+          if command -v magick >/dev/null 2>&1; then IM=magick; else IM=convert; fi
+          if [ -n "$LOGO_FILE" ]; then
+            L="$LOGO_FILE"
+          else
+            echo "logo tidak ada, memakai ikon sementara"
+            $IM -size 512x512 xc:'#1f6feb' /tmp/logo.png; L=/tmp/logo.png
+          fi
+          for p in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            d=${p%%:*}; s=${p##*:}
+            mkdir -p proj/app/src/main/res/mipmap-$d
+            $IM "$L" -background none -resize ${s}x${s} -gravity center -extent ${s}x${s} proj/app/src/main/res/mipmap-$d/ic_launcher.png
+          done
+
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          name: Ufe0-Torres-APK
-          path: Ufe0-Torres-v5.5-build${{ github.run_number }}.apk
+          gradle-version: '8.7'
 
-      - name: Publish Release
-        if: github.ref_type == 'branch'
+      - name: Build APK (release, sudah ditandatangani)
+        run: |
+          cd proj
+          gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Ganti nama APK
+        run: cp proj/app/build/outputs/apk/release/app-release.apk Ufe0-Tools.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ufe0-Tools-apk
+          path: Ufe0-Tools.apk
+
+      - name: Rilis di GitHub (khusus tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.5-build-${{ github.run_number }}
-          name: Ufe0 Torrés v5.5 (build ${{ github.run_number }})
-          files: Ufe0-Torres-v5.5-build${{ github.run_number }}.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          files: Ufe0-Tools.apk
